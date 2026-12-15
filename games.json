@@ -259,6 +259,26 @@
     "name": "Melon Playground",
     "link": "games/melon-playground.html",
     "image": "images/melonplayground.png"
+  },
+  {
+    "name": "Jetpack Joyride",
+    "link": "games/jetpack-joyride/index.html",
+    "image": "images/jetpackjoyride.jpg"
+  },
+  {
+    "name": "Slither.io",
+    "link": "games/slitherio/index.html",
+    "image": "images/slitherio.jpg"
+  },
+  {
+    "name": "Slope",
+    "link": "games/slope/index.html",
+    "image": "images/r.jpg"
+  },
+  {
+    "name": "temple run 2",
+    "link": "games/templerun2/index.html",
+    "image": "images/templerun2.jpg"
   }
 ]
 
