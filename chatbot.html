@@ -49,7 +49,7 @@
 
 <script>
 /* Paste your Cloudflare Worker address here, like https://chat.yourname.workers.dev */
-const CHAT_URL = "https://sweet-sunset-b314.pyy53483.workers.dev/";
+const CHAT_URL = "https://sweet-sunset-b314.pyy53483.workers.dev";
 
 const page = document.getElementById("chatPage");
 const log = document.getElementById("chatLog");
@@ -79,6 +79,59 @@ function start() {
   clearBtn.hidden = false;
 }
 
+/* ---------- Formatting for replies (bold, lists, code) ---------- */
+/* Built from real elements and textContent only, so a reply can never inject code */
+function inline(parent, text) {
+  text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).forEach(part => {
+    if (!part) return;
+    let el;
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
+      el = document.createElement("strong");
+      el.textContent = part.slice(2, -2);
+    } else if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
+      el = document.createElement("code");
+      el.textContent = part.slice(1, -1);
+    } else {
+      el = document.createTextNode(part);
+    }
+    parent.appendChild(el);
+  });
+}
+
+function renderRich(container, text) {
+  text = text.replace(/^#{1,6}\s+(.+)$/gm, "**$1**");   /* headings become bold lines */
+  text.split(/```[^\n]*\n?([\s\S]*?)```/).forEach((chunk, i) => {
+    if (i % 2 === 1) {                                   /* code block */
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = chunk.replace(/\n$/, "");
+      pre.appendChild(code);
+      container.appendChild(pre);
+      return;
+    }
+    chunk.split(/\n{2,}/).forEach(block => {
+      block = block.trim();
+      if (!block) return;
+      const lines = block.split("\n");
+      const isBullets = lines.every(l => /^\s*[-*•]\s+/.test(l));
+      const isNumbers = lines.every(l => /^\s*\d+[.)]\s+/.test(l));
+      if (isBullets || isNumbers) {
+        const list = document.createElement(isNumbers ? "ol" : "ul");
+        lines.forEach(l => {
+          const li = document.createElement("li");
+          inline(li, l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ""));
+          list.appendChild(li);
+        });
+        container.appendChild(list);
+      } else {
+        const p = document.createElement("p");
+        inline(p, block);
+        container.appendChild(p);
+      }
+    });
+  });
+}
+
 function addMessage(role, text, image) {
   const div = document.createElement("div");
   div.className = "msg " + role;
@@ -88,7 +141,9 @@ function addMessage(role, text, image) {
     img.alt = "Attached image";
     div.appendChild(img);
   }
-  if (text) {
+  if (text && role === "bot") {
+    renderRich(div, text);
+  } else if (text) {
     const span = document.createElement("span");
     span.textContent = text;      /* textContent, never innerHTML, so replies can't inject code */
     div.appendChild(span);
