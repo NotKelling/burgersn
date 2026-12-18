@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Soundboards | schoology</title>
+  <link rel="icon" type="image/x-icon" href="schoology.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header>
+    hey dude
+  </header>
+
+  <nav class="tabs" aria-label="Sections">
+    <a href="index.html" class="tab">Games</a>
+    <a href="soundboards.html" class="tab active" aria-current="page">Soundboards</a>
+    <a href="chatbot.html" class="tab">Chatbot</a>
+  </nav>
+
+  <div class="sound-controls">
+    <div class="search-bar">
+      <input type="text" id="searchInput" placeholder="Search sounds...">
+    </div>
+    <label class="volume">
+      Volume
+      <input type="range" id="volume" min="0" max="100" value="70" aria-label="Volume">
+    </label>
+    <button class="stop-btn" id="stopAll" title="Stop all sounds (Esc)">Stop all</button>
+  </div>
+
+  <div class="sounds-grid" id="soundsGrid"></div>
+
+<script>
+/* ---------- Audio engine ---------- */
+const BOOST = 2.5;   /* how much louder than the raw file (the limiter keeps it safe) */
+function gainFor(v) { return (v / 100) * BOOST; }
+
+const grid = document.getElementById("soundsGrid");
+const volume = document.getElementById("volume");
+const searchInput = document.getElementById("searchInput");
+
+let ctx = null;
+let master = null;
+const active = new Set();   /* currently playing sounds, so "Stop all" can cut them off */
+
+function getCtx() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain();
+    master.gain.value = gainFor(volume.value);
+    /* Limiter: boosts the sound but squashes any peaks so it can't spike */
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.12;
+    const ceiling = ctx.createGain();
+    ceiling.gain.value = 0.89;   /* hard ceiling about 1 dB under full scale */
+    master.connect(limiter).connect(ceiling).connect(ctx.destination);
+  }
+  if (ctx.state === "suspended") ctx.resume();
+  return ctx;
+}
+
+/* ---------- Playing ---------- */
+function playFile(sound, card) {
+  const audio = new Audio(sound.file);
+  let routed = false;
+  /* Route through the booster. This needs the site to run on a server or host (not file://). */
+  if (location.protocol !== "file:") {
+    try { getCtx().createMediaElementSource(audio).connect(master); routed = true; } catch (e) {}
+  }
+  if (!routed) audio.volume = Math.min(1, volume.value / 100);
+
+  const done = () => { active.delete(item); card.classList.remove("playing"); };
+  const item = { audio, routed, stop() { audio.pause(); done(); } };
+  active.add(item);
+  audio.addEventListener("ended", done);
+  audio.addEventListener("error", done);
+  audio.play().then(() => card.classList.add("playing")).catch(done);
+}
+
+function stopAll() {
+  active.forEach(item => item.stop());
+  active.clear();
+}
+
+volume.addEventListener("input", () => {
+  if (master) master.gain.value = gainFor(volume.value);
+  active.forEach(item => { if (!item.routed) item.audio.volume = Math.min(1, volume.value / 100); });
+});
+document.getElementById("stopAll").addEventListener("click", stopAll);
+document.addEventListener("keydown", e => { if (e.key === "Escape") stopAll(); });
+
+/* ---------- Rendering ---------- */
+let allSounds = [];   /* only what's in sounds.json */
+
+function render(list) {
+  grid.replaceChildren();
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "empty-msg";
+    p.textContent = allSounds.length
+      ? "No sounds match your search."
+      : "No sounds yet. Put MP3s in the sounds folder and list them in sounds.json.";
+    grid.appendChild(p);
+    return;
+  }
+  list.forEach(sound => {
+    const card = document.createElement("button");
+    card.className = "sound-card";
+    card.type = "button";
+
+    const emoji = document.createElement("span");
+    emoji.className = "emoji";
+    emoji.textContent = sound.emoji || "🔊";
+    const title = document.createElement("h3");
+    title.textContent = sound.name;
+    card.append(emoji, title);
+
+    card.addEventListener("click", () => playFile(sound, card));
+    grid.appendChild(card);
+  });
+}
+
+function showFiltered() {
+  const q = searchInput.value.trim().toLowerCase();
+  render(allSounds.filter(s => String(s.name).toLowerCase().includes(q)));
+}
+
+/* Add clips in sounds.json:
+   [{ "name": "My Sound", "file": "sounds/mysound.mp3", "emoji": "🎵" }] */
+fetch("sounds.json")
+  .then(res => res.ok ? res.json() : [])
+  .catch(() => [])
+  .then(list => {
+    allSounds = Array.isArray(list) ? list.filter(s => s && s.name && s.file) : [];
+    showFiltered();
+  });
+
+searchInput.addEventListener("input", showFiltered);
+</script>
+
+  <footer>
+  </footer>
+
+</body>
+</html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Chatbot | schoology</title>
+  <link rel="icon" type="image/x-icon" href="schoology.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header>
+    hey dude
+  </header>
+
+  <nav class="tabs" aria-label="Sections">
+    <a href="index.html" class="tab">Games</a>
+    <a href="soundboards.html" class="tab">Soundboards</a>
+    <a href="chatbot.html" class="tab active" aria-current="page">Chatbot</a>
+  </nav>
+
+  <main class="chat-page" id="chatPage">
+    <button type="button" class="new-chat" id="clearBtn" hidden>New chat</button>
+
+    <div class="chat-log" id="chatLog" role="log" aria-live="polite"></div>
+
+    <div class="composer-wrap">
+      <h1 class="chat-greeting" id="greeting">What can I help with?</h1>
+
+      <form class="composer" id="chatForm" autocomplete="off">
+        <div class="attach-preview" id="preview" hidden>
+          <img id="previewImg" alt="Attached image">
+          <button type="button" class="preview-x" id="previewX" aria-label="Remove image">×</button>
+        </div>
+        <div class="composer-row">
+          <button type="button" class="round-btn" id="attachBtn" aria-label="Add an image" title="Add an image">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Ask chatbot" aria-label="Message"></textarea>
+          <button type="submit" class="round-btn send" id="sendBtn" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+        </div>
+      </form>
+      <p class="chat-error" id="chatError" role="status"></p>
+    </div>
+  </main>
+
+<script>
+/* Paste your Cloudflare Worker address here, like https://chat.yourname.workers.dev */
+const CHAT_URL = "https://sweet-sunset-b314.pyy53483.workers.dev/";
+
+const page = document.getElementById("chatPage");
+const log = document.getElementById("chatLog");
+const form = document.getElementById("chatForm");
+const input = document.getElementById("chatInput");
+const sendBtn = document.getElementById("sendBtn");
+const attachBtn = document.getElementById("attachBtn");
+const fileInput = document.getElementById("fileInput");
+const preview = document.getElementById("preview");
+const previewImg = document.getElementById("previewImg");
+const errorEl = document.getElementById("chatError");
+const clearBtn = document.getElementById("clearBtn");
+
+let history = [];       /* kept in memory only, gone when you leave or refresh */
+let pendingImage = null; /* { mime, data } waiting to be sent */
+let waiting = false;
+
+function showError(msg) { errorEl.textContent = msg || ""; }
+
+/* Send button turns blue only when there's something to send */
+function updateSend() {
+  sendBtn.classList.toggle("ready", !!(input.value.trim() || pendingImage));
+}
+
+function start() {
+  page.classList.add("started");
+  clearBtn.hidden = false;
+}
+
+function addMessage(role, text, image) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  if (image) {
+    const img = document.createElement("img");
+    img.src = "data:" + image.mime + ";base64," + image.data;
+    img.alt = "Attached image";
+    div.appendChild(img);
+  }
+  if (text) {
+    const span = document.createElement("span");
+    span.textContent = text;      /* textContent, never innerHTML, so replies can't inject code */
+    div.appendChild(span);
+  }
+  log.appendChild(div);
+  window.scrollTo({ top: document.body.scrollHeight });
+  return div;
+}
+
+/* ---------- Images ---------- */
+/* Shrinks the picture and re-saves it as a JPEG so it's small and safe to send */
+function prepareImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 1024;
+      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const c = canvas.getContext("2d");
+      c.fillStyle = "#fff";
+      c.fillRect(0, 0, w, h);
+      c.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve({ mime: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.8).split(",")[1] });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+
+async function attach(file) {
+  showError("");
+  if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+    showError("Please pick a PNG, JPG, WebP or GIF image.");
+    return;
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    showError("That image is too big. Try one under 15 MB.");
+    return;
+  }
+  try {
+    pendingImage = await prepareImage(file);
+    previewImg.src = "data:" + pendingImage.mime + ";base64," + pendingImage.data;
+    preview.hidden = false;
+    updateSend();
+    input.focus();
+  } catch (e) {
+    showError("Couldn't read that image.");
+  }
+}
+
+function clearAttachment() {
+  pendingImage = null;
+  preview.hidden = true;
+  previewImg.removeAttribute("src");
+  fileInput.value = "";
+  updateSend();
+}
+
+attachBtn.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => attach(fileInput.files[0]));
+document.getElementById("previewX").addEventListener("click", clearAttachment);
+input.addEventListener("paste", e => {
+  const file = e.clipboardData && e.clipboardData.files && e.clipboardData.files[0];
+  if (file && file.type.startsWith("image/")) { e.preventDefault(); attach(file); }
+});
+
+/* ---------- Sending ---------- */
+/* Only the 3 most recent images are sent, to keep each request small */
+function buildPayload() {
+  let images = 0;
+  const out = [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    const o = { role: m.role, content: m.content };
+    if (m.image && images < 3) { o.image = m.image; images++; }
+    else if (m.image) { o.content = (m.content ? m.content + " " : "") + "(an earlier image was sent here)"; }
+    out.unshift(o);
+  }
+  return out.slice(-20);
+}
+
+async function send(text, image) {
+  if (CHAT_URL.startsWith("PASTE_")) {
+    start();
+    addMessage("bot error", "The chatbot isn't connected yet. Add your Worker address to CHAT_URL in chatbot.html.");
+    return;
+  }
+  waiting = true;
+  sendBtn.disabled = true;
+  showError("");
+  start();
+  history.push({ role: "user", content: text, image: image || undefined });
+  addMessage("user", text, image);
+  const typing = addMessage("bot typing", "Thinking...");
+
+  try {
+    const res = await fetch(CHAT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: buildPayload() })
+    });
+    const data = await res.json();
+    typing.remove();
+    if (!res.ok || !data.reply) throw new Error(data.error || "error");
+    history.push({ role: "assistant", content: data.reply });
+    addMessage("bot", data.reply);
+  } catch (err) {
+    typing.remove();
+    history.pop();   /* drop the failed question so the chat history stays valid */
+    addMessage("bot error", "Couldn't get a reply. Try again in a moment.");
+  } finally {
+    waiting = false;
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+form.addEventListener("submit", e => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if ((!text && !pendingImage) || waiting) return;
+  const image = pendingImage;
+  input.value = "";
+  input.style.height = "auto";
+  clearAttachment();
+  send(text, image);
+});
+
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+});
+input.addEventListener("input", () => {
+  updateSend();
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 140) + "px";
+});
+
+clearBtn.addEventListener("click", () => {
+  history = [];
+  log.replaceChildren();
+  clearAttachment();
+  showError("");
+  page.classList.remove("started");
+  clearBtn.hidden = true;
+  input.focus();
+});
+</script>
+
+  <footer>
+  </footer>
+
+</body>
+</html>
